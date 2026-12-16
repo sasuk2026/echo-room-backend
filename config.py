@@ -182,3 +182,28 @@ IMAGE_SEARCH_ENGINE = os.environ.get("ECHO_IMG_ENGINE", "bing")
 OFFLINE_IMAGE_DIR = os.environ.get("ECHO_OFFLINE_IMG_DIR",
                                    os.path.join(os.path.dirname(os.path.abspath(__file__)), "offline_images"))
 BROWSER_HEADLESS = os.environ.get("ECHO_BROWSER_HEADLESS", "1") != "0"
+
+# ============ APIHub 多模态 AI（来自 GitHub 令牌文档 cd20m17zcRgA）============
+# 密钥不写入代码，从本地 secrets.json 或环境变量读取
+import json as _json
+_secrets = {}
+_secrets_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "secrets.json")
+try:
+    with open(_secrets_path, encoding="utf-8") as _f:
+        _secrets = _json.load(_f)
+except Exception:
+    pass
+
+APIHUB_BASE = os.environ.get("ECHO_APIHUB_BASE", "https://apihub.agnes-ai.cn/v1")
+APIHUB_KEY = os.environ.get("ECHO_APIHUB_KEY", _secrets.get("apihub_key", ""))
+# apihub 可用模型（实测）
+APIHUB_TEXT_MODELS = ["agnes-3.0-flash", "agnes-3.0-pro", "agnes-2.5-pro",
+                      "agnes-2.5-flash", "agnes-2.5-pro-alpha", "agnes-sys1-1.0"]
+APIHUB_VISION_MODELS = ["agnes-3.0-flash", "agnes-3.0-pro"]  # 实测支持 image_url
+APIHUB_DEFAULT_MODEL = "agnes-3.0-flash"
+
+# @召唤触发词（某人叫喵团并配图时，自动把图发给 AI 识图）
+MENTION_TRIGGERS = ["@喵团", "喵团", "@猫猫", "喵呜"]
+# 网页访问查资料
+WEB_FETCH_TIMEOUT = int(os.environ.get("ECHO_WEB_TIMEOUT", "20"))
+USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36"

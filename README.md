@@ -101,6 +101,28 @@ curl -G 'http://127.0.0.1:8650/search' --data-urlencode 'q=海龟汤|谜语' --d
 每次调用 `/ai` 都会自动把本轮问答追加到 `memory/ai_memory.jsonl`（JSONL 持久化），
 下次调用自动带入最近 20 条作为上下文。可用 `ECHO_MEMORY_SYNC_SHEET=N` 把记忆同步写入指定多维表。
 
+## 多模态 AI / 联网（来自 GitHub 令牌文档 cd20m17zcRgA）
+
+APIHub 网关（`https://apihub.agnes-ai.cn/v1`）支持文字、识图、视频，密钥存本地
+`secrets.json`（**已加入 .gitignore，不会上传**），也可用环境变量 `ECHO_APIHUB_KEY`。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/see-image` | AI 看图片 URL：`{image_url, question}` |
+| POST | `/see-local-image` | AI 看本地图：`{path, question}` |
+| GET | `/fetch-url?url=...` | 抓取网页正文 |
+| POST | `/web-search` | 联网搜索：`{query}` |
+| POST | `/web-answer` | 联网查资料后 AI 作答：`{question}` |
+| POST | `/watch-mentions` | **值守**：发现「@喵团 + 配图」自动识图并回复 |
+
+`/watch-mentions` 流程：扫描回音室新消息 → 命中召唤词（@喵团/喵团/@猫猫/喵呜）
+且带图片（附件或消息内图片URL）→ 发给 AI 识图 → 自动发回复到回音室，
+用游标文件避免重复回复。可传 `{"auto_reply": false}` 只扫描不回复。
+
+## 仓库
+私有仓库：https://github.com/sasuk2026/echo-room-backend
+密钥/缓存/记忆等敏感或临时文件均不入库。
+
 ## 在 Python 中直接调用（不经 HTTP）
 
 ```python

@@ -76,7 +76,7 @@ def automation_hook(payload):
     """
     received = dict(payload or {})
     sheet_id = to_int(_first(payload, "sheet_id", "表", "sheet"), 1) or 1
-    limit = to_int(_first(payload, "limit", "条数"), 100) or 100
+    limit = to_int(_first(payload, "limit", "条数"), 50) or 50  # 默认50条
     text = _first(payload, "聊天消息", "消息", "内容", "message", "text", "正文", "问题", "question")
     nickname = _first(payload, "昵称", "nickname", "nickName", "名字")
     account = _first(payload, "账号", "account", "创建人", "用户")
@@ -101,15 +101,15 @@ def automation_hook(payload):
     else:
         question = "以下是数据表信息（含账号、昵称、话题、消息、身份、附件、链接、时间等所有字段）：\n" + sheet_text[:12000] + "\n\n请回答：" + question
 
-    reply, used = "", "none"
-    if image_url and str(image_url).startswith(("http", "data:")):
-        res = ai_client.see_image(str(image_url), question=question[:6000])
-        reply = res.get("text", "") if res.get("success") else ("识图失败:" + res.get("error", "")[:100])
-        used = "see-image-with-all-fields"
-    else:
-        res = ai_client.ask(question[:12000])
-        reply = res.get("text", "") if res.get("success") else ("AI失败:" + res.get("error", "")[:100])
-        used = "ai-with-all-fields"
+    # 交给 agentic 引擎：默认50条，AI 自主调用工具读更多，并自动提炼信息到记忆库
+    import agentic
+    original_q = str(text or "请总结这些信息")
+    agent = agentic.run(
+        original_q, sheet_id=sheet_id,
+        initial_limit=limit, nickname=nickname, account=account,
+        image_url=image_url)
+    reply = agent.get("answer", "") if agent.get("success") else ("AI失败:" + agent.get("error", "")[:100])
+    used = "agentic(auto-tools+distill)"
 
     return {
         "success": True,
@@ -121,6 +121,10 @@ def automation_hook(payload):
         "读取记录数": sheet_data.get("total", 0),
         "读取字段": sheet_data.get("fields", []),
         "表信息摘要": sheet_text[:2000],
+        "工具调用": agent.get("tool_calls", []),
+        "实际读取记录数": agent.get("records_loaded", 0),
+        "AI轮数": agent.get("rounds", 0),
+        "记忆提炼": agent.get("distill", {}),
         "收到字段数": len(received),
         "收到字段": list(received.keys()),
     }

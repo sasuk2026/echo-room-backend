@@ -152,7 +152,11 @@ def fetch_url(url, max_chars=8000):
 
 def _decode_bing_url(url):
     """把 Bing 的 /ck/a 跳转链接解码成真实目标 URL。"""
-    if not url or "bing.com/ck/a" not in url:
+    if not url:
+        return url
+    import html as _html
+    url = _html.unescape(url)  # 先反转义 &amp; 等 HTML 实体
+    if "bing.com/ck/a" not in url:
         return url
     try:
         import base64

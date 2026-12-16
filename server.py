@@ -28,19 +28,61 @@ def _first(d, *keys):
     return ""
 
 
-def automation_hook(payload):
-    """WPS 多维表自动化专用：接收触发记录字段 → AI 处理 → 返回可映射的结果。
+def _format_value(v):
+    """把任意字段值格式化成可读文本。"""
+    if v is None or v == "":
+        return ""
+    if isinstance(v, dict):
+        # 账号/Contact 等结构化字段
+        for k in ("nickName", "name", "value", "address", "text"):
+            if k in v:
+                return str(v[k])
+        return json.dumps(v, ensure_ascii=False)
+    if isinstance(v, list):
+        return "、".join(_format_value(x) for x in v)
+    return str(v)
 
-    入参是自动化 HTTP 请求体里用「+」插入的触发记录变量，字段名做过兼容归一化。
-    返回结构刻意保持扁平，方便第3步「新增记录」直接引用。
+
+def read_sheet_all(sheet_id=1, limit=100):
+    """读取指定表的所有记录、所有字段（含账号/昵称/身份/附件/链接/时间等）。
+
+    返回 {"total", "fields", "rows":[{字段:值, ...}], "text":组装好的全文}
+    """
+    got = backend.list_rows_full(sheet_id, limit=limit, force=True)
+    if not got.get("success"):
+        return {"success": False, "error": got.get("error")}
+    rows = got.get("rows", [])
+    meta = config.TABLES.get(sheet_id, {})
+    all_fields = got.get("all_fields") or list(meta.get("fields", {}).keys())
+    text_rows = []
+    for i, r in enumerate(rows):
+        f = r.get("fields", {})
+        parts = ["%s=%s" % (k, _format_value(v)) for k, v in f.items()
+                 if _format_value(v)]
+        text_rows.append("[%d] %s" % (i + 1, " | ".join(parts)))
+    text = "\n".join(text_rows)
+    return {"success": True, "total": got.get("total"), "fields": all_fields,
+            "rows": [r.get("fields", {}) for r in rows], "text": text}
+
+
+def automation_hook(payload):
+    """WPS 多维表自动化专用：读取回音室所有字段信息 + 触发字段 → 全部发给 AI。
+
+    行为：
+      1. 读取指定表（默认回声室 sheet 1）的全部记录、全部字段
+      2. 把整表信息作为上下文，连同触发字段/问题一起发给 AI
+      3. 若有配图则同时识图
+      4. 返回扁平结构，方便自动化第3步「新增记录」直接引用映射
     """
     received = dict(payload or {})
-    text = _first(payload, "聊天消息", "消息", "内容", "message", "text", "正文")
+    sheet_id = to_int(_first(payload, "sheet_id", "表", "sheet"), 1) or 1
+    limit = to_int(_first(payload, "limit", "条数"), 100) or 100
+    text = _first(payload, "聊天消息", "消息", "内容", "message", "text", "正文", "问题", "question")
     nickname = _first(payload, "昵称", "nickname", "nickName", "名字")
     account = _first(payload, "账号", "account", "创建人", "用户")
     image_url = _first(payload, "图片", "附件", "image", "image_url", "url")
+    mode = str(_first(payload, "mode", "模式") or "summary")
 
-    # 账号字段可能是对象（CreatedBy），取昵称
     if isinstance(account, dict):
         account = account.get("nickName") or account.get("name") or str(account)
     if isinstance(nickname, list):
@@ -48,17 +90,26 @@ def automation_hook(payload):
     if isinstance(text, list):
         text = " ".join(str(x) for x in text)
 
+    # 主动读取整表所有字段信息
+    sheet_data = read_sheet_all(sheet_id, limit)
+    sheet_text = sheet_data.get("text", "") if sheet_data.get("success") else ("读取失败:" + str(sheet_data.get("error", "")))
+
+    # 组装发给 AI 的完整内容
+    question = str(text or "请总结这些信息")
+    if mode == "all":
+        question = "以下是数据表全部信息（含账号、昵称、话题、消息、身份、附件、链接、时间等所有字段）：\n" + sheet_text + "\n\n请完整阅读并回答：" + question
+    else:
+        question = "以下是数据表信息（含账号、昵称、话题、消息、身份、附件、链接、时间等所有字段）：\n" + sheet_text[:12000] + "\n\n请回答：" + question
+
     reply, used = "", "none"
-    # 若有图片 → 识图；否则若有文本 → AI 问答
     if image_url and str(image_url).startswith(("http", "data:")):
-        q = str(text or "描述这张图片")[:500]
-        res = ai_client.see_image(str(image_url), question=q)
+        res = ai_client.see_image(str(image_url), question=question[:6000])
         reply = res.get("text", "") if res.get("success") else ("识图失败:" + res.get("error", "")[:100])
-        used = "see-image"
-    elif text:
-        res = ai_client.ask(str(text)[:1000])
+        used = "see-image-with-all-fields"
+    else:
+        res = ai_client.ask(question[:12000])
         reply = res.get("text", "") if res.get("success") else ("AI失败:" + res.get("error", "")[:100])
-        used = "ai"
+        used = "ai-with-all-fields"
 
     return {
         "success": True,
@@ -67,6 +118,9 @@ def automation_hook(payload):
         "账号": account,
         "消息": text,
         "处理方式": used,
+        "读取记录数": sheet_data.get("total", 0),
+        "读取字段": sheet_data.get("fields", []),
+        "表信息摘要": sheet_text[:2000],
         "收到字段数": len(received),
         "收到字段": list(received.keys()),
     }

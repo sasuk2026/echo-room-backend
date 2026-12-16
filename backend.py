@@ -18,7 +18,7 @@ if config.DBSHEET_SCRIPT_DIR not in sys.path:
     sys.path.insert(0, config.DBSHEET_SCRIPT_DIR)
 import dbsheet  # noqa: E402
 
-AP_SCRIPT_DIR = os.path.join(config.SKILL_PATH, "wps-docs", "ap", "scripts")
+AP_SCRIPT_DIR = os.path.join(config._WPS_ROOT, "ap", "scripts")
 if AP_SCRIPT_DIR not in sys.path:
     sys.path.insert(0, AP_SCRIPT_DIR)
 try:

@@ -6,3 +6,6 @@ memory/
 tmp/
 output/
 *.log
+
+secrets.json
+*.json.bak

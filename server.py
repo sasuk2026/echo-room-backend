@@ -4,6 +4,7 @@
 启动：python3 server.py   然后访问 http://127.0.0.1:8650/
 """
 import json
+import os
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
@@ -12,6 +13,7 @@ import config
 from backend import EchoBackend
 from memory_store import MemoryStore
 import ai_client
+import mention_watcher
 
 backend = EchoBackend()
 memory = ai_client.memory
@@ -75,7 +77,9 @@ class Handler(BaseHTTPRequestHandler):
                         "GET /rows-full?sheet_id=1", "GET /record?sheet_id=1&record_id=xxx",
                         "POST /upload-image", "POST /message-images", "POST /message-link",
                         "POST /search-images-post", "POST /ai", "GET /memory", "POST /memory/clear",
-                        "GET /ai/models",
+                        "GET /ai/models", "POST /see-image", "POST /see-local-image",
+                        "GET /fetch-url?url=...", "POST /web-search", "POST /web-answer",
+                        "POST /watch-mentions",
                     ],
                 })
 
@@ -157,6 +161,50 @@ class Handler(BaseHTTPRequestHandler):
                                         "entries": memory.recent(to_int(one("limit"), 50))})
             if path == "/memory/clear" and method == "POST":
                 return self._send(200, memory.clear())
+
+            # AI 识图（图片 URL）
+            if path == "/see-image" and method == "POST":
+                b = self._body()
+                res = ai_client.see_image(b.get("image_url", ""),
+                                          question=b.get("question", "描述这张图片"),
+                                          model=b.get("model"))
+                return self._send(200 if res.get("success") else 400, res)
+
+            # AI 识图（本地图片路径）
+            if path == "/see-local-image" and method == "POST":
+                b = self._body()
+                src = b.get("path", "")
+                if not os.path.isfile(src):
+                    return self._send(400, {"success": False, "error": "本地图片不存在: %s" % src})
+                res = ai_client.see_local_image(src, b.get("question", "描述这张图片"), b.get("model"))
+                return self._send(200 if res.get("success") else 400, res)
+
+            # 抓取网页正文
+            if path == "/fetch-url" and method == "GET":
+                res = ai_client.fetch_url(one("url", ""), max_chars=to_int(one("max_chars"), 8000))
+                return self._send(200 if res.get("success") else 400, res)
+
+            # 联网搜索
+            if path == "/web-search" and method == "POST":
+                b = self._body()
+                res = ai_client.web_search(b.get("query", ""),
+                                           max_results=to_int(b.get("max_results"), 5))
+                return self._send(200 if res.get("success") else 400, res)
+
+            # 联网查资料并作答
+            if path == "/web-answer" and method == "POST":
+                b = self._body()
+                res = ai_client.web_answer(b.get("question", ""),
+                                           max_results=to_int(b.get("max_results"), 5))
+                return self._send(200 if res.get("success") else 400, res)
+
+            # @喵团 + 配图 值守识图
+            if path == "/watch-mentions" and method == "POST":
+                b = self._body()
+                res = mention_watcher.check_and_reply(
+                    limit=to_int(b.get("limit"), 30),
+                    auto_reply=b.get("auto_reply", True), debug=b.get("debug", False))
+                return self._send(200 if res.get("success") else 400, res)
 
             # 全文搜索（核心功能）
             if path == "/search" and method == "GET":

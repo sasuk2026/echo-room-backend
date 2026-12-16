@@ -11,8 +11,19 @@ FILE_ID = os.environ.get("ECHO_FILE_ID", "ceLaVo8n7wmN")
 TABLE_URL = "https://www.kdocs.cn/l/ceLaVo8n7wmN"
 
 # wps-docs 技能路径（dbsheet 模块所在）
-SKILL_PATH = os.environ.get("SKILL_PATH", "/home/lingxi/skills")
-DBSHEET_SCRIPT_DIR = os.path.join(SKILL_PATH, "wps-docs", "dbsheet", "scripts")
+# 云端部署时优先用仓库内 vendor 副本；本地可用 SKILL_PATH 覆盖
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_VENDOR = os.path.join(_HERE, "vendor", "wps-docs")
+if os.environ.get("SKILL_PATH"):
+    SKILL_PATH = os.environ["SKILL_PATH"]
+    _WPS_ROOT = os.path.join(SKILL_PATH, "wps-docs")
+elif os.path.isdir(os.path.join(_VENDOR, "dbsheet", "scripts")):
+    _WPS_ROOT = _VENDOR
+    SKILL_PATH = os.path.join(_HERE, "vendor")
+else:
+    SKILL_PATH = "/home/lingxi/skills"
+    _WPS_ROOT = os.path.join(SKILL_PATH, "wps-docs")
+DBSHEET_SCRIPT_DIR = os.path.join(_WPS_ROOT, "dbsheet", "scripts")
 
 # 只读字段：由云端自动生成 / 关联，写入时必须跳过
 READONLY_TYPES = {
@@ -152,7 +163,8 @@ TABLES = {
 DEFAULT_SEARCH_TABLES = [1, 10, 4]
 
 SERVER_HOST = os.environ.get("ECHO_HOST", "0.0.0.0")
-SERVER_PORT = int(os.environ.get("ECHO_PORT", "8650"))
+# Render 注入 PORT；本地默认 8650
+SERVER_PORT = int(os.environ.get("PORT") or os.environ.get("ECHO_PORT", "8650"))
 
 # ============ AI 接口配置（来自 AI 地址文档 cn1dMwaDwnBl）============
 AI_BASE_URL = os.environ.get("ECHO_AI_BASE", "https://freeai-f9v0.onrender.com/v1")

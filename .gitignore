@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+image_cache/
+offline_images/
+memory/
+tmp/
+output/
+*.log

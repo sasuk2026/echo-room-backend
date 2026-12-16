@@ -19,6 +19,59 @@ backend = EchoBackend()
 memory = ai_client.memory
 
 
+def _first(d, *keys):
+    """从字典里取第一个非空值（兼容多种字段名）。"""
+    for k in keys:
+        v = d.get(k)
+        if v not in (None, "", [], {}):
+            return v
+    return ""
+
+
+def automation_hook(payload):
+    """WPS 多维表自动化专用：接收触发记录字段 → AI 处理 → 返回可映射的结果。
+
+    入参是自动化 HTTP 请求体里用「+」插入的触发记录变量，字段名做过兼容归一化。
+    返回结构刻意保持扁平，方便第3步「新增记录」直接引用。
+    """
+    received = dict(payload or {})
+    text = _first(payload, "聊天消息", "消息", "内容", "message", "text", "正文")
+    nickname = _first(payload, "昵称", "nickname", "nickName", "名字")
+    account = _first(payload, "账号", "account", "创建人", "用户")
+    image_url = _first(payload, "图片", "附件", "image", "image_url", "url")
+
+    # 账号字段可能是对象（CreatedBy），取昵称
+    if isinstance(account, dict):
+        account = account.get("nickName") or account.get("name") or str(account)
+    if isinstance(nickname, list):
+        nickname = nickname[0] if nickname else ""
+    if isinstance(text, list):
+        text = " ".join(str(x) for x in text)
+
+    reply, used = "", "none"
+    # 若有图片 → 识图；否则若有文本 → AI 问答
+    if image_url and str(image_url).startswith(("http", "data:")):
+        q = str(text or "描述这张图片")[:500]
+        res = ai_client.see_image(str(image_url), question=q)
+        reply = res.get("text", "") if res.get("success") else ("识图失败:" + res.get("error", "")[:100])
+        used = "see-image"
+    elif text:
+        res = ai_client.ask(str(text)[:1000])
+        reply = res.get("text", "") if res.get("success") else ("AI失败:" + res.get("error", "")[:100])
+        used = "ai"
+
+    return {
+        "success": True,
+        "reply": reply,
+        "昵称": nickname,
+        "账号": account,
+        "消息": text,
+        "处理方式": used,
+        "收到字段数": len(received),
+        "收到字段": list(received.keys()),
+    }
+
+
 def to_int(value, default=None):
     try:
         return int(value)
@@ -79,7 +132,7 @@ class Handler(BaseHTTPRequestHandler):
                         "POST /search-images-post", "POST /ai", "GET /memory", "POST /memory/clear",
                         "GET /ai/models", "POST /see-image", "POST /see-local-image",
                         "GET /fetch-url?url=...", "POST /web-search", "POST /web-answer",
-                        "POST /watch-mentions",
+                        "POST /watch-mentions", "POST /automation/hook",
                     ],
                 })
 
@@ -197,6 +250,12 @@ class Handler(BaseHTTPRequestHandler):
                 res = ai_client.web_answer(b.get("question", ""),
                                            max_results=to_int(b.get("max_results"), 5))
                 return self._send(200 if res.get("success") else 400, res)
+
+            # WPS 多维表自动化专用 webhook
+            if path == "/automation/hook" and method == "POST":
+                b = self._body()
+                res = automation_hook(b)
+                return self._send(200, res)
 
             # @喵团 + 配图 值守识图
             if path == "/watch-mentions" and method == "POST":

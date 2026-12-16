@@ -150,8 +150,25 @@ def fetch_url(url, max_chars=8000):
             "text": text[:max_chars]}
 
 
+def _decode_bing_url(url):
+    """把 Bing 的 /ck/a 跳转链接解码成真实目标 URL。"""
+    if not url or "bing.com/ck/a" not in url:
+        return url
+    try:
+        import base64
+        qs = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+        raw = qs.get("u", [""])[0]
+        if raw.startswith("a1"):
+            s = raw[2:].replace("-", "+").replace("_", "/")
+            s += "=" * (-len(s) % 4)
+            return base64.b64decode(s).decode("utf-8", "ignore")
+    except Exception:
+        pass
+    return url
+
+
 def web_search(query, max_results=5):
-    """联网搜索（Bing HTML 结果页），返回标题/链接/摘要。"""
+    """联网搜索（Bing HTML 结果页），返回标题/链接/摘要（真实 URL）。"""
     url = "https://www.bing.com/search?q=" + urllib.parse.quote(query)
     req = urllib.request.Request(url, headers={"User-Agent": config.USER_AGENT})
     try:
@@ -166,7 +183,7 @@ def web_search(query, max_results=5):
         m = re.search(r'<h2[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)</a>', block)
         if not m:
             continue
-        link = m.group(1)
+        link = _decode_bing_url(m.group(1))
         title = re.sub(r"<[^>]+>", "", m.group(2)).strip()
         p = re.search(r'<p[^>]*>([\s\S]*?)</p>', block)
         snippet = re.sub(r"<[^>]+>", "", p.group(1)).strip() if p else ""
